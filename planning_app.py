@@ -1,9 +1,11 @@
 import streamlit as st
 import csv
 import os
+import json
 from datetime import date, time, datetime, timedelta
 import urllib.parse
 import re
+from io import StringIO
 
 st.set_page_config(page_title="Uitzend Planning", layout="wide")
 
@@ -214,7 +216,6 @@ with tab1:
 
     show_table(filtered, ["Naam", "Telefoon", "Adres", "Geslacht", "Eigen_vervoer"])
 
-    # Verwijderen
     st.subheader("Medewerker verwijderen")
     if st.session_state.medewerkers:
         te_verwijderen = st.selectbox("Kies medewerker om te verwijderen", [""] + [m.get('Naam') for m in st.session_state.medewerkers])
@@ -535,8 +536,48 @@ with tab5:
             st.success(f"{te_verw_op} verwijderd.")
             st.rerun()
 
+    st.divider()
+    st.subheader("💾 Gegevens opslaan en laden")
+    st.caption("Download je gegevens om ze te bewaren. Upload ze later weer om ze terug te zetten.")
+
+    # Download
+    data_to_save = {
+        "medewerkers": st.session_state.medewerkers,
+        "chauffeurs": st.session_state.chauffeurs,
+        "opdrachtgevers": st.session_state.opdrachtgevers
+    }
+    json_str = json.dumps(data_to_save, ensure_ascii=False, indent=2)
+    st.download_button(
+        "⬇️ Download gegevens (JSON)",
+        data=json_str,
+        file_name="planning_data.json",
+        mime="application/json"
+    )
+
+    # Upload
+    uploaded_data = st.file_uploader("⬆️ Upload eerder opgeslagen gegevens", type=["json"])
+    if uploaded_data:
+        try:
+            loaded = json.load(uploaded_data)
+            if st.button("Gegevens laden", type="primary"):
+                if "medewerkers" in loaded:
+                    st.session_state.medewerkers = loaded["medewerkers"]
+                if "chauffeurs" in loaded:
+                    st.session_state.chauffeurs = loaded["chauffeurs"]
+                if "opdrachtgevers" in loaded:
+                    st.session_state.opdrachtgevers = loaded["opdrachtgevers"]
+                st.success("Gegevens geladen!")
+                st.rerun()
+        except Exception as e:
+            st.error(f"Fout bij laden: {e}")
+
 st.sidebar.header("Statistieken")
 st.sidebar.metric("Totaal medewerkers", len(st.session_state.medewerkers))
 st.sidebar.metric("Zonder eigen vervoer", sum(1 for m in st.session_state.medewerkers if not m.get('Eigen_vervoer')))
 st.sidebar.metric("In planning", len(st.session_state.planning))
+st.sidebar.info("""
+**Tip:** Gebruik **Download gegevens** in Beheer  
+om je medewerkers, chauffeurs en opdrachtgevers te bewaren.
+""")
+
 
