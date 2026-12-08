@@ -46,6 +46,15 @@ if 'medewerkers' not in st.session_state:
 if 'planning' not in st.session_state:
     st.session_state.planning = []
 
+if 'chauffeurs' not in st.session_state:
+    st.session_state.chauffeurs = ["Arsoy", "Ridvan", "Erdo", "Sahin", "Mahmut", "Eigen vervoer"]
+
+if 'opdrachtgevers' not in st.session_state:
+    st.session_state.opdrachtgevers = [
+        "Polderland - Spruiten Binnen", "Polderland - Bloemkool Snijden",
+        "Erdotex", "ZZR Agro", "Ammerlaan", "Jami Rotterdam", "Jami Den Haag"
+    ]
+
 # ========== HEADER ==========
 col_h1, col_h2 = st.columns([4, 1])
 with col_h1:
@@ -56,7 +65,7 @@ with col_h2:
         st.session_state.logged_in = False
         st.rerun()
 
-tab1, tab2, tab3, tab4 = st.tabs(["👥 Medewerkers", "📅 Planning", "🚗 Chauffeurlijsten + WhatsApp", "➕ Nieuwe medewerker"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["👥 Medewerkers", "📅 Planning", "🚗 Chauffeurlijsten + WhatsApp", "➕ Nieuwe medewerker", "⚙️ Beheer"])
 
 def show_table(data, columns):
     if not data:
@@ -205,18 +214,24 @@ with tab1:
 
     show_table(filtered, ["Naam", "Telefoon", "Adres", "Geslacht", "Eigen_vervoer"])
 
+    # Verwijderen
+    st.subheader("Medewerker verwijderen")
+    if st.session_state.medewerkers:
+        te_verwijderen = st.selectbox("Kies medewerker om te verwijderen", [""] + [m.get('Naam') for m in st.session_state.medewerkers])
+        if te_verwijderen and st.button("Verwijderen", type="secondary"):
+            st.session_state.medewerkers = [m for m in st.session_state.medewerkers if m.get('Naam') != te_verwijderen]
+            st.success(f"{te_verwijderen} verwijderd.")
+            st.rerun()
+
 with tab2:
     st.subheader("Dagelijkse planning maken")
     col1, col2 = st.columns(2)
     with col1:
         plan_datum = st.date_input("Datum", value=date.today())
-        klant = st.selectbox("Klant / Opdrachtgever", [
-            "Polderland - Spruiten Binnen", "Polderland - Bloemkool Snijden",
-            "Erdotex", "ZZR Agro", "Ammerlaan", "Jami Rotterdam", "Jami Den Haag", "Anders"
-        ])
+        klant = st.selectbox("Klant / Opdrachtgever", st.session_state.opdrachtgevers + ["Anders"])
     with col2:
         ophaaltijd = st.time_input("Standaard ophaaltijd", value=time(5, 30))
-        chauffeur_keuze = st.selectbox("Chauffeur", ["Arsoy", "Ridvan", "Erdo", "Sahin", "Mahmut", "Eigen vervoer", "Anders"])
+        chauffeur_keuze = st.selectbox("Chauffeur", st.session_state.chauffeurs + ["Anders"])
 
     with st.expander("➕ Snel nieuwe medewerker toevoegen"):
         with st.form("snel_toevoegen", clear_on_submit=True):
@@ -252,7 +267,6 @@ with tab2:
     if zoek_plan:
         beschikbare = [m for m in beschikbare if zoek_plan.lower() in m.get('Naam', '').lower()]
 
-    # Select all / deselect
     col_sel1, col_sel2 = st.columns(2)
     with col_sel1:
         if st.button("Alles selecteren"):
@@ -265,7 +279,6 @@ with tab2:
                 st.session_state[f"chk_{m.get('Naam')}"] = False
             st.rerun()
 
-    # Checkboxes in kolommen
     selected = []
     cols = st.columns(3)
     for i, m in enumerate(beschikbare):
@@ -292,7 +305,6 @@ with tab2:
                     'Ophaaltijd': ophaaltijd.strftime("%H:%M"),
                     'Opmerking': ''
                 })
-        # Deselect after adding
         for naam in selected:
             st.session_state[f"chk_{naam}"] = False
         st.success(f"{len(selected)} medewerkers toegevoegd!")
@@ -484,7 +496,47 @@ with tab4:
         else:
             st.warning(msg or "Geen medewerkers herkend.")
 
+with tab5:
+    st.subheader("Beheer")
+
+    col_b1, col_b2 = st.columns(2)
+
+    with col_b1:
+        st.markdown("### 🚐 Chauffeurs")
+        st.write("Huidige chauffeurs:")
+        for c in st.session_state.chauffeurs:
+            st.write(f"- {c}")
+        nieuwe_chauffeur = st.text_input("Nieuwe chauffeur", key="nieuwe_ch")
+        if st.button("Chauffeur toevoegen") and nieuwe_chauffeur:
+            if nieuwe_chauffeur not in st.session_state.chauffeurs:
+                st.session_state.chauffeurs.append(nieuwe_chauffeur)
+                st.success(f"{nieuwe_chauffeur} toegevoegd.")
+                st.rerun()
+        te_verw_ch = st.selectbox("Verwijder chauffeur", [""] + st.session_state.chauffeurs, key="verw_ch")
+        if te_verw_ch and st.button("Chauffeur verwijderen"):
+            st.session_state.chauffeurs = [c for c in st.session_state.chauffeurs if c != te_verw_ch]
+            st.success(f"{te_verw_ch} verwijderd.")
+            st.rerun()
+
+    with col_b2:
+        st.markdown("### 🏢 Opdrachtgevers")
+        st.write("Huidige opdrachtgevers:")
+        for o in st.session_state.opdrachtgevers:
+            st.write(f"- {o}")
+        nieuwe_opdracht = st.text_input("Nieuwe opdrachtgever", key="nieuwe_op")
+        if st.button("Opdrachtgever toevoegen") and nieuwe_opdracht:
+            if nieuwe_opdracht not in st.session_state.opdrachtgevers:
+                st.session_state.opdrachtgevers.append(nieuwe_opdracht)
+                st.success(f"{nieuwe_opdracht} toegevoegd.")
+                st.rerun()
+        te_verw_op = st.selectbox("Verwijder opdrachtgever", [""] + st.session_state.opdrachtgevers, key="verw_op")
+        if te_verw_op and st.button("Opdrachtgever verwijderen"):
+            st.session_state.opdrachtgevers = [o for o in st.session_state.opdrachtgevers if o != te_verw_op]
+            st.success(f"{te_verw_op} verwijderd.")
+            st.rerun()
+
 st.sidebar.header("Statistieken")
 st.sidebar.metric("Totaal medewerkers", len(st.session_state.medewerkers))
 st.sidebar.metric("Zonder eigen vervoer", sum(1 for m in st.session_state.medewerkers if not m.get('Eigen_vervoer')))
 st.sidebar.metric("In planning", len(st.session_state.planning))
+
