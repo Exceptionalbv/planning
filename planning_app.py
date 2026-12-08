@@ -9,6 +9,8 @@ import re
 st.set_page_config(page_title="Uitzend Planning", layout="wide")
 
 # ========== SUPABASE ==========
+supabase = None
+db_error = None
 try:
     from supabase import create_client
     SUPABASE_URL = st.secrets.get("SUPABASE_URL", "")
@@ -16,9 +18,9 @@ try:
     if SUPABASE_URL and SUPABASE_KEY:
         supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
     else:
-        supabase = None
-except Exception:
-    supabase = None
+        db_error = "Secrets niet gevonden"
+except Exception as e:
+    db_error = str(e)
 
 def load_from_db(key, default):
     if not supabase:
@@ -27,17 +29,19 @@ def load_from_db(key, default):
         res = supabase.table("app_data").select("data").eq("id", key).execute()
         if res.data:
             return res.data[0]["data"]
-    except Exception:
-        pass
+    except Exception as e:
+        st.session_state.last_db_error = f"Laden mislukt: {e}"
     return default
 
 def save_to_db(key, data):
     if not supabase:
+        st.session_state.last_db_error = "Geen databaseverbinding"
         return
     try:
         supabase.table("app_data").upsert({"id": key, "data": data}).execute()
-    except Exception:
-        pass
+        st.session_state.last_db_error = None
+    except Exception as e:
+        st.session_state.last_db_error = f"Opslaan mislukt: {e}"
 
 # ========== LOGIN ==========
 if 'logged_in' not in st.session_state:
@@ -61,7 +65,7 @@ if not st.session_state.logged_in:
     st.info("Demo accounts:\n- planner / planner123\n- admin / admin2026")
     st.stop()
 
-# ========== DATA (met database) ==========
+# ========== DATA ==========
 def load_medewerkers():
     medewerkers = []
     if os.path.exists('medewerkers_cleaned.csv'):
@@ -308,20 +312,20 @@ with tab2:
     col_sel1, col_sel2 = st.columns(2)
     with col_sel1:
         if st.button("Alles selecteren"):
-            for idx, m in enumerate(beschikbare):
-                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = True
+            for m in beschikbare:
+                st.session_state[f"chk_{m.get('Naam')}"] = True
             st.rerun()
     with col_sel2:
         if st.button("Alles deselecteren"):
-            for idx, m in enumerate(beschikbare):
-                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = False
+            for m in beschikbare:
+                st.session_state[f"chk_{m.get('Naam')}"] = False
             st.rerun()
 
     selected = []
     cols = st.columns(3)
     for i, m in enumerate(beschikbare):
         naam = m.get('Naam', '')
-        key = f"chk_{i}_{naam}"
+        key = f"chk_{naam}"
         if key not in st.session_state:
             st.session_state[key] = False
         with cols[i % 3]:
@@ -343,9 +347,8 @@ with tab2:
                     'Ophaaltijd': ophaaltijd.strftime("%H:%M"),
                     'Opmerking': ''
                 })
-        for idx, m in enumerate(beschikbare):
-            if m.get('Naam') in selected:
-                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = False
+        for naam in selected:
+            st.session_state[f"chk_{naam}"] = False
         auto_save()
         st.success(f"{len(selected)} medewerkers toegevoegd!")
         st.rerun()
@@ -575,13 +578,16 @@ with tab5:
             st.success(f"{te_verw_op} verwijderd.")
             st.rerun()
 
+    st.divider()
     if supabase:
-        st.success("✅ Database verbonden – wijzigingen worden automatisch opgeslagen")
+        st.success("✅ Database verbonden")
     else:
-        st.warning("⚠️ Geen databaseverbinding. Controleer de secrets.")
+        st.error(f"⚠️ Geen databaseverbinding: {db_error}")
+
+    if st.session_state.get("last_db_error"):
+        st.error(st.session_state.last_db_error)
 
 st.sidebar.header("Statistieken")
 st.sidebar.metric("Totaal medewerkers", len(st.session_state.medewerkers))
 st.sidebar.metric("Zonder eigen vervoer", sum(1 for m in st.session_state.medewerkers if not m.get('Eigen_vervoer')))
 st.sidebar.metric("In planning", len(st.session_state.planning))
-
