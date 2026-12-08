@@ -308,20 +308,20 @@ with tab2:
     col_sel1, col_sel2 = st.columns(2)
     with col_sel1:
         if st.button("Alles selecteren"):
-            for m in beschikbare:
-                st.session_state[f"chk_{m.get('Naam')}"] = True
+            for idx, m in enumerate(beschikbare):
+                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = True
             st.rerun()
     with col_sel2:
         if st.button("Alles deselecteren"):
-            for m in beschikbare:
-                st.session_state[f"chk_{m.get('Naam')}"] = False
+            for idx, m in enumerate(beschikbare):
+                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = False
             st.rerun()
 
     selected = []
     cols = st.columns(3)
     for i, m in enumerate(beschikbare):
         naam = m.get('Naam', '')
-        key = f"chk_{naam}"
+        key = f"chk_{i}_{naam}"
         if key not in st.session_state:
             st.session_state[key] = False
         with cols[i % 3]:
@@ -343,8 +343,9 @@ with tab2:
                     'Ophaaltijd': ophaaltijd.strftime("%H:%M"),
                     'Opmerking': ''
                 })
-        for naam in selected:
-            st.session_state[f"chk_{naam}"] = False
+        for idx, m in enumerate(beschikbare):
+            if m.get('Naam') in selected:
+                st.session_state[f"chk_{idx}_{m.get('Naam')}"] = False
         auto_save()
         st.success(f"{len(selected)} medewerkers toegevoegd!")
         st.rerun()
@@ -583,3 +584,4 @@ st.sidebar.header("Statistieken")
 st.sidebar.metric("Totaal medewerkers", len(st.session_state.medewerkers))
 st.sidebar.metric("Zonder eigen vervoer", sum(1 for m in st.session_state.medewerkers if not m.get('Eigen_vervoer')))
 st.sidebar.metric("In planning", len(st.session_state.planning))
+
