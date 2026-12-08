@@ -5,9 +5,39 @@ import json
 from datetime import date, time, datetime, timedelta
 import urllib.parse
 import re
-from io import StringIO
 
 st.set_page_config(page_title="Uitzend Planning", layout="wide")
+
+# ========== SUPABASE ==========
+try:
+    from supabase import create_client
+    SUPABASE_URL = st.secrets.get("SUPABASE_URL", "")
+    SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "")
+    if SUPABASE_URL and SUPABASE_KEY:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    else:
+        supabase = None
+except Exception:
+    supabase = None
+
+def load_from_db(key, default):
+    if not supabase:
+        return default
+    try:
+        res = supabase.table("app_data").select("data").eq("id", key).execute()
+        if res.data:
+            return res.data[0]["data"]
+    except Exception:
+        pass
+    return default
+
+def save_to_db(key, data):
+    if not supabase:
+        return
+    try:
+        supabase.table("app_data").upsert({"id": key, "data": data}).execute()
+    except Exception:
+        pass
 
 # ========== LOGIN ==========
 if 'logged_in' not in st.session_state:
@@ -31,7 +61,7 @@ if not st.session_state.logged_in:
     st.info("Demo accounts:\n- planner / planner123\n- admin / admin2026")
     st.stop()
 
-# ========== DATA ==========
+# ========== DATA (met database) ==========
 def load_medewerkers():
     medewerkers = []
     if os.path.exists('medewerkers_cleaned.csv'):
@@ -43,19 +73,25 @@ def load_medewerkers():
     return medewerkers
 
 if 'medewerkers' not in st.session_state:
-    st.session_state.medewerkers = load_medewerkers()
+    st.session_state.medewerkers = load_from_db("medewerkers", load_medewerkers())
 
 if 'planning' not in st.session_state:
-    st.session_state.planning = []
+    st.session_state.planning = load_from_db("planning", [])
 
 if 'chauffeurs' not in st.session_state:
-    st.session_state.chauffeurs = ["Arsoy", "Ridvan", "Erdo", "Sahin", "Mahmut", "Eigen vervoer"]
+    st.session_state.chauffeurs = load_from_db("chauffeurs", ["Arsoy", "Ridvan", "Erdo", "Sahin", "Mahmut", "Eigen vervoer"])
 
 if 'opdrachtgevers' not in st.session_state:
-    st.session_state.opdrachtgevers = [
+    st.session_state.opdrachtgevers = load_from_db("opdrachtgevers", [
         "Polderland - Spruiten Binnen", "Polderland - Bloemkool Snijden",
         "Erdotex", "ZZR Agro", "Ammerlaan", "Jami Rotterdam", "Jami Den Haag"
-    ]
+    ])
+
+def auto_save():
+    save_to_db("medewerkers", st.session_state.medewerkers)
+    save_to_db("planning", st.session_state.planning)
+    save_to_db("chauffeurs", st.session_state.chauffeurs)
+    save_to_db("opdrachtgevers", st.session_state.opdrachtgevers)
 
 # ========== HEADER ==========
 col_h1, col_h2 = st.columns([4, 1])
@@ -191,8 +227,7 @@ def parse_paste(text):
             'Chauffeur': '', 'Email': ''
         })
 
-    detected = ", ".join([f"{k}={v}" for k, v in col_map.items() if v is not None])
-    return result, f"Gevonden: {len(result)} medewerkers (herkend: {detected})"
+    return result, f"Gevonden: {len(result)} medewerkers"
 
 with tab1:
     st.subheader(f"Medewerkersdatabase ({len(st.session_state.medewerkers)} personen)")
@@ -221,6 +256,7 @@ with tab1:
         te_verwijderen = st.selectbox("Kies medewerker om te verwijderen", [""] + [m.get('Naam') for m in st.session_state.medewerkers])
         if te_verwijderen and st.button("Verwijderen", type="secondary"):
             st.session_state.medewerkers = [m for m in st.session_state.medewerkers if m.get('Naam') != te_verwijderen]
+            auto_save()
             st.success(f"{te_verwijderen} verwijderd.")
             st.rerun()
 
@@ -248,6 +284,7 @@ with tab2:
                         'Geslacht': s_geslacht, 'Eigen_vervoer': s_eigen,
                         'Chauffeur': '', 'Email': ''
                     })
+                    auto_save()
                     st.success(f"{s_naam} toegevoegd!")
                     st.rerun()
 
@@ -308,6 +345,7 @@ with tab2:
                 })
         for naam in selected:
             st.session_state[f"chk_{naam}"] = False
+        auto_save()
         st.success(f"{len(selected)} medewerkers toegevoegd!")
         st.rerun()
 
@@ -316,6 +354,7 @@ with tab2:
         show_table(st.session_state.planning, ["Datum", "Klant", "Naam", "Chauffeur", "Ophaaltijd"])
         if st.button("Planning wissen"):
             st.session_state.planning = []
+            auto_save()
             st.rerun()
     else:
         st.info("Nog geen planning.")
@@ -436,13 +475,13 @@ with tab4:
                     'Geslacht': geslacht, 'Eigen_vervoer': eigen_vervoer,
                     'Chauffeur': chauffeur, 'Email': ''
                 })
+                auto_save()
                 st.success(f"{naam} toegevoegd!")
                 st.rerun()
 
     st.divider()
 
     st.subheader("📥 Excel- of CSV-bestand uploaden")
-    st.caption("De app herkent automatisch welke kolom wat is, ongeacht de volgorde.")
     uploaded = st.file_uploader("Kies Excel (.xlsx) of CSV", type=["xlsx", "xls", "csv"])
     if uploaded:
         try:
@@ -462,13 +501,14 @@ with tab4:
                     else:
                         new_meds, msg = [], "Leeg bestand"
                 except ImportError:
-                    st.error("Voor Excel: typ in terminal: pip install openpyxl")
+                    st.error("Voor Excel: pip install openpyxl")
                     new_meds, msg = [], ""
             if new_meds:
                 st.success(msg)
                 show_table(new_meds[:5], ["Naam", "Telefoon", "Adres", "Geslacht"])
                 if st.button("Toevoegen aan database", type="primary"):
                     st.session_state.medewerkers.extend(new_meds)
+                    auto_save()
                     st.success(f"{len(new_meds)} medewerkers toegevoegd!")
                     st.rerun()
             elif msg:
@@ -479,12 +519,7 @@ with tab4:
     st.divider()
 
     st.subheader("📋 Plakken vanuit Excel")
-    st.caption("Volgorde maakt niet uit. De app herkent automatisch naam, telefoon, adres en geslacht.")
-    paste_data = st.text_area(
-        "Plak hier de Excel-gegevens",
-        height=180,
-        placeholder="Plak hier je gegevens (met of zonder kolomnamen)..."
-    )
+    paste_data = st.text_area("Plak hier de Excel-gegevens", height=180)
     if paste_data.strip():
         new_meds, msg = parse_paste(paste_data)
         if new_meds:
@@ -492,6 +527,7 @@ with tab4:
             show_table(new_meds[:5], ["Naam", "Telefoon", "Adres", "Geslacht"])
             if st.button("Importeren vanuit plakken", type="primary"):
                 st.session_state.medewerkers.extend(new_meds)
+                auto_save()
                 st.success(f"{len(new_meds)} medewerkers toegevoegd!")
                 st.rerun()
         else:
@@ -504,80 +540,46 @@ with tab5:
 
     with col_b1:
         st.markdown("### 🚐 Chauffeurs")
-        st.write("Huidige chauffeurs:")
         for c in st.session_state.chauffeurs:
             st.write(f"- {c}")
         nieuwe_chauffeur = st.text_input("Nieuwe chauffeur", key="nieuwe_ch")
         if st.button("Chauffeur toevoegen") and nieuwe_chauffeur:
             if nieuwe_chauffeur not in st.session_state.chauffeurs:
                 st.session_state.chauffeurs.append(nieuwe_chauffeur)
+                auto_save()
                 st.success(f"{nieuwe_chauffeur} toegevoegd.")
                 st.rerun()
         te_verw_ch = st.selectbox("Verwijder chauffeur", [""] + st.session_state.chauffeurs, key="verw_ch")
         if te_verw_ch and st.button("Chauffeur verwijderen"):
             st.session_state.chauffeurs = [c for c in st.session_state.chauffeurs if c != te_verw_ch]
+            auto_save()
             st.success(f"{te_verw_ch} verwijderd.")
             st.rerun()
 
     with col_b2:
         st.markdown("### 🏢 Opdrachtgevers")
-        st.write("Huidige opdrachtgevers:")
         for o in st.session_state.opdrachtgevers:
             st.write(f"- {o}")
         nieuwe_opdracht = st.text_input("Nieuwe opdrachtgever", key="nieuwe_op")
         if st.button("Opdrachtgever toevoegen") and nieuwe_opdracht:
             if nieuwe_opdracht not in st.session_state.opdrachtgevers:
                 st.session_state.opdrachtgevers.append(nieuwe_opdracht)
+                auto_save()
                 st.success(f"{nieuwe_opdracht} toegevoegd.")
                 st.rerun()
         te_verw_op = st.selectbox("Verwijder opdrachtgever", [""] + st.session_state.opdrachtgevers, key="verw_op")
         if te_verw_op and st.button("Opdrachtgever verwijderen"):
             st.session_state.opdrachtgevers = [o for o in st.session_state.opdrachtgevers if o != te_verw_op]
+            auto_save()
             st.success(f"{te_verw_op} verwijderd.")
             st.rerun()
 
-    st.divider()
-    st.subheader("💾 Gegevens opslaan en laden")
-    st.caption("Download je gegevens om ze te bewaren. Upload ze later weer om ze terug te zetten.")
-
-    # Download
-    data_to_save = {
-        "medewerkers": st.session_state.medewerkers,
-        "chauffeurs": st.session_state.chauffeurs,
-        "opdrachtgevers": st.session_state.opdrachtgevers
-    }
-    json_str = json.dumps(data_to_save, ensure_ascii=False, indent=2)
-    st.download_button(
-        "⬇️ Download gegevens (JSON)",
-        data=json_str,
-        file_name="planning_data.json",
-        mime="application/json"
-    )
-
-    # Upload
-    uploaded_data = st.file_uploader("⬆️ Upload eerder opgeslagen gegevens", type=["json"])
-    if uploaded_data:
-        try:
-            loaded = json.load(uploaded_data)
-            if st.button("Gegevens laden", type="primary"):
-                if "medewerkers" in loaded:
-                    st.session_state.medewerkers = loaded["medewerkers"]
-                if "chauffeurs" in loaded:
-                    st.session_state.chauffeurs = loaded["chauffeurs"]
-                if "opdrachtgevers" in loaded:
-                    st.session_state.opdrachtgevers = loaded["opdrachtgevers"]
-                st.success("Gegevens geladen!")
-                st.rerun()
-        except Exception as e:
-            st.error(f"Fout bij laden: {e}")
+    if supabase:
+        st.success("✅ Database verbonden – wijzigingen worden automatisch opgeslagen")
+    else:
+        st.warning("⚠️ Geen databaseverbinding. Controleer de secrets.")
 
 st.sidebar.header("Statistieken")
 st.sidebar.metric("Totaal medewerkers", len(st.session_state.medewerkers))
 st.sidebar.metric("Zonder eigen vervoer", sum(1 for m in st.session_state.medewerkers if not m.get('Eigen_vervoer')))
 st.sidebar.metric("In planning", len(st.session_state.planning))
-st.sidebar.info("""
-**Tip:** Gebruik **Download gegevens** in Beheer  
-om je medewerkers, chauffeurs en opdrachtgevers te bewaren.
-""")
-
-
